@@ -37,6 +37,7 @@ if [ -n "${ALERT_SMTP_USER:-}" ]; then curl_args+=(--ssl-reqd --user "$ALERT_SMT
   printf 'From: %s
 To: %s
 Subject: [GeoPS] Alerta de seguridad
+MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 
 ' "$from" "$to"
