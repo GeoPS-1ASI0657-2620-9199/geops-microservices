@@ -1,8 +1,10 @@
 package com.geopslabs.geops.reservation.application.services;
 
 import com.geopslabs.geops.reservation.application.usecases.RedeemReservationUseCase;
+import com.geopslabs.geops.reservation.domain.models.OfferSnapshot;
 import com.geopslabs.geops.reservation.domain.models.ReservationStatus;
 import com.geopslabs.geops.reservation.domain.models.commands.RedeemReservationCommand;
+import com.geopslabs.geops.reservation.domain.ports.OfferCatalogPort;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationAlreadyRedeemedException;
 import com.geopslabs.geops.reservation.infrastructure.persistence.OutboxEventJpaRepository;
 import com.geopslabs.geops.reservation.infrastructure.persistence.ReservationJpaEntity;
@@ -12,10 +14,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +30,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 /**
  * QAS07: ten devices of the business confirm the same code at once against a real PostgreSQL. The conditional
@@ -53,11 +58,16 @@ class RedeemReservationConcurrencyTest {
     private ReservationJpaRepository reservations;
     @Autowired
     private OutboxEventJpaRepository outbox;
+    /** The offer is still published: the race under test is between the redemptions, not with Catalog. */
+    @MockitoBean
+    private OfferCatalogPort catalog;
 
     @BeforeEach
     void storeOneActiveReservation() {
         outbox.deleteAll();
         reservations.deleteAll();
+        when(catalog.findValidOffer(1052L))
+                .thenReturn(new OfferSnapshot(1052L, BUSINESS_ID, "2x1 en almuerzos ejecutivos", LocalDate.now().plusDays(1)));
         var entity = new ReservationJpaEntity();
         entity.setCode(CODE);
         entity.setConsumerId(2001L);

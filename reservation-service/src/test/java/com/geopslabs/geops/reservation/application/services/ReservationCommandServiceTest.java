@@ -10,8 +10,11 @@ import com.geopslabs.geops.reservation.domain.models.commands.CreateReservationC
 import com.geopslabs.geops.reservation.domain.models.commands.RedeemReservationCommand;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ActiveReservationAlreadyExistsException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.CatalogUnavailableException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferAlreadyRedeemedException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferAlreadyReportedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.OfferNotAvailableException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.OfferNotFoundException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferWithdrawnException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationAccessDeniedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationAlreadyRedeemedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationExpiredException;
@@ -156,6 +159,34 @@ class ReservationCommandServiceTest {
     }
 
     @Test
+    void refusesAnOfferTheConsumerAlreadyRedeemedWithoutAskingTheCatalog() {
+        when(reservationRepository.hasRedeemed(CONSUMER_ID, OFFER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create(COMMAND)).isInstanceOf(OfferAlreadyRedeemedException.class);
+        verifyNoInteractions(offerCatalog);
+        verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    void refusesAnOfferTheConsumerReportedWithoutAskingTheCatalog() {
+        when(reservationRepository.hasReported(CONSUMER_ID, OFFER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create(COMMAND)).isInstanceOf(OfferAlreadyReportedException.class);
+        verifyNoInteractions(offerCatalog);
+        verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    void returnsTheActiveReservationEvenIfAnEarlierOneWasRedeemed() {
+        var existing = storedReservation();
+        when(reservationRepository.findActiveByConsumerAndOffer(CONSUMER_ID, OFFER_ID))
+                .thenReturn(Optional.of(existing));
+
+        assertThat(service.create(COMMAND).reservation()).isSameAs(existing);
+        verify(reservationRepository, never()).hasRedeemed(any(), any());
+    }
+
+    @Test
     void returnsTheActiveReservationWithoutGeneratingACode() {
         var existing = storedReservation();
         when(reservationRepository.findActiveByConsumerAndOffer(CONSUMER_ID, OFFER_ID))
@@ -267,6 +298,51 @@ class ReservationCommandServiceTest {
         assertThat(event.getValue().occurredAt()).isEqualTo(NOW);
         assertThat(event.getValue().payload()).isEqualTo(new ReservationRedeemed.Payload(RESERVATION_ID, CONSUMER_ID,
                 BUSINESS_ID, OFFER_ID, NOW));
+    }
+
+    @Test
+    void rejectsAWithdrawnOfferWithoutRedeemingIt() {
+        when(reservationRepository.findByCode(CODE)).thenReturn(Optional.of(storedReservation()));
+        when(offerCatalog.findValidOffer(OFFER_ID)).thenThrow(new OfferNotAvailableException(OFFER_ID));
+
+        assertThatThrownBy(() -> service.redeem(new RedeemReservationCommand(CODE, BUSINESS_ID)))
+                .isInstanceOf(OfferWithdrawnException.class);
+        verify(reservationRepository, never()).redeemIfActive(any(), any(), any());
+        verify(outbox, never()).append(any());
+    }
+
+    @Test
+    void rejectsAnOfferCatalogDoesNotKnowAsWithdrawn() {
+        when(reservationRepository.findByCode(CODE)).thenReturn(Optional.of(storedReservation()));
+        when(offerCatalog.findValidOffer(OFFER_ID)).thenThrow(new OfferNotFoundException(OFFER_ID));
+
+        assertThatThrownBy(() -> service.redeem(new RedeemReservationCommand(CODE, BUSINESS_ID)))
+                .isInstanceOf(OfferWithdrawnException.class);
+        verify(reservationRepository, never()).redeemIfActive(any(), any(), any());
+    }
+
+    @Test
+    void redeemsWhenCatalogDoesNotAnswer() {
+        var now = LocalDateTime.ofInstant(NOW, ZoneOffset.UTC);
+        var redeemed = storedReservation(ReservationStatus.REDEEMED, END_OF_VALID_TO_IN_LIMA, now);
+        when(reservationRepository.findByCode(CODE)).thenReturn(Optional.of(storedReservation()), Optional.of(redeemed));
+        when(offerCatalog.findValidOffer(OFFER_ID)).thenThrow(new CatalogUnavailableException());
+        when(reservationRepository.redeemIfActive(CODE, BUSINESS_ID, now)).thenReturn(1);
+
+        var result = service.redeem(new RedeemReservationCommand(CODE, BUSINESS_ID));
+
+        assertThat(result.getStatus()).isEqualTo(ReservationStatus.REDEEMED);
+        verify(outbox).append(any(ReservationRedeemed.class));
+    }
+
+    @Test
+    void doesNotAskCatalogAboutACodeOfAnotherBusiness() {
+        when(reservationRepository.findByCode(CODE)).thenReturn(Optional.of(storedReservation()));
+        when(reservationRepository.redeemIfActive(eq(CODE), eq(OTHER_BUSINESS_ID), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.redeem(new RedeemReservationCommand(CODE, OTHER_BUSINESS_ID)))
+                .isInstanceOf(ReservationAccessDeniedException.class);
+        verifyNoInteractions(offerCatalog);
     }
 
     @Test

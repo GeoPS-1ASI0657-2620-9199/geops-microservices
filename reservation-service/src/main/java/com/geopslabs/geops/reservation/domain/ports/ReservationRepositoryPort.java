@@ -24,6 +24,10 @@ public interface ReservationRepositoryPort {
 
     Optional<Reservation> findActiveByConsumerAndOffer(Long consumerId, Long offerId);
 
+    boolean hasRedeemed(Long consumerId, Long offerId);
+
+    boolean hasReported(Long consumerId, Long offerId);
+
     boolean existsByCode(String code);
 
     /**

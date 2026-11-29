@@ -1,5 +1,6 @@
 package com.geopslabs.geops.reservation.domain.models;
 
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferWithdrawnException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationAccessDeniedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationAlreadyRedeemedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationExpiredException;
@@ -111,6 +112,7 @@ public class Reservation {
             case ALREADY_REDEEMED -> new ReservationAlreadyRedeemedException(id, redeemedAt);
             case REPORTED -> new ReservationReportedException(id);
             case EXPIRED -> new ReservationExpiredException(id);
+            case WITHDRAWN -> new OfferWithdrawnException(offerId);
             case NOT_FOUND -> throw new IllegalArgumentException("A loaded reservation always exists");
         };
     }
