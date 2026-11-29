@@ -15,6 +15,7 @@ import io.cucumber.java.en.*;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.retry.RetryRegistry;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.mail.MailSendException;
@@ -42,6 +43,7 @@ public class ProviderOutageSteps {
     private final EmailDigestScheduler scheduler;
     private final MutableClock clock;
     private final CircuitBreakerRegistry circuitBreakers;
+    private final RetryRegistry retries;
     private final BulkheadRegistry bulkheads;
     private final AtomicInteger fcmCalls = new AtomicInteger();
     private final AtomicInteger smtpCalls = new AtomicInteger();
@@ -51,11 +53,11 @@ public class ProviderOutageSteps {
                                LastKnownLocationRepositoryPort locations, RegisterPushSubscriptionUseCase subscriptions,
                                PushSubscriptionRepositoryPort pushSubscriptions, RecordingPushChannel push,
                                RecordingEmailSender email, EmailDigestScheduler scheduler, MutableClock clock,
-                               CircuitBreakerRegistry circuitBreakers, BulkheadRegistry bulkheads) {
+                               CircuitBreakerRegistry circuitBreakers, RetryRegistry retries, BulkheadRegistry bulkheads) {
         this.recipients = recipients; this.preferences = preferences; this.locations = locations;
         this.subscriptions = subscriptions; this.pushSubscriptions = pushSubscriptions; this.push = push;
         this.email = email; this.scheduler = scheduler; this.clock = clock;
-        this.circuitBreakers = circuitBreakers; this.bulkheads = bulkheads;
+        this.circuitBreakers = circuitBreakers; this.retries = retries; this.bulkheads = bulkheads;
     }
 
     @Before
@@ -79,8 +81,17 @@ public class ProviderOutageSteps {
             fcmCalls.incrementAndGet();
             throw new IllegalStateException("FCM read timed out");
         });
-        push.useRealChannel(new FcmWebPushChannel(messaging, pushSubscriptions, "http://localhost:4200",
-                fcm(), bulkheads.bulkhead(FirebaseConfiguration.FCM)));
+        push.useRealChannel(realFcmChannel(messaging));
+    }
+
+    @Given("FCM fails the first call and then answers")
+    public void fcmFailsOnce() throws Exception {
+        var messaging = mock(FirebaseMessaging.class);
+        when(messaging.send(any(Message.class))).thenAnswer(invocation -> {
+            if (fcmCalls.incrementAndGet() == 1) throw new IllegalStateException("FCM read timed out");
+            return "sent";
+        });
+        push.useRealChannel(realFcmChannel(messaging));
     }
 
     @Given("the mail server does not answer")
@@ -133,6 +144,11 @@ public class ProviderOutageSteps {
             case "SMTP" -> smtp();
             default -> throw new IllegalArgumentException(provider);
         };
+    }
+
+    private FcmWebPushChannel realFcmChannel(FirebaseMessaging messaging) {
+        return new FcmWebPushChannel(messaging, pushSubscriptions, "http://localhost:4200", fcm(),
+                retries.retry(FirebaseConfiguration.FCM), bulkheads.bulkhead(FirebaseConfiguration.FCM));
     }
 
     private CircuitBreaker fcm() { return circuitBreakers.circuitBreaker(FirebaseConfiguration.FCM); }
