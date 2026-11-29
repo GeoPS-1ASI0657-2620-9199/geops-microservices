@@ -30,7 +30,8 @@ if [ -f "$state_file" ] && [ -n "$(find "$state_file" -mmin -"$cooldown_minutes"
 fi
 
 # El mensaje entra a curl por la entrada estandar: un archivo de mktemp (/tmp/...) no lo abre el curl nativo de Windows.
-curl_args=(-sS --url "$smtp_url" --mail-from "$from" --mail-rcpt "$to" --upload-file -)
+# --crlf: SMTP exige fin de linea CRLF; un servidor estricto (Brevo) puede rechazar el LF solo.
+curl_args=(-sS --crlf --url "$smtp_url" --mail-from "$from" --mail-rcpt "$to" --upload-file -)
 if [ -n "${ALERT_SMTP_USER:-}" ]; then curl_args+=(--ssl-reqd --user "$ALERT_SMTP_USER:${ALERT_SMTP_PASSWORD:?}"); fi
 {
   printf 'From: %s
