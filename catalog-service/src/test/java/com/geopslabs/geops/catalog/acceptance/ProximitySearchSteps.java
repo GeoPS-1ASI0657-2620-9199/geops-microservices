@@ -56,6 +56,8 @@ public class ProximitySearchSteps {
     private static final String SIZE = "&size=%d";
     private static final double METERS_PER_DEGREE = Math.toRadians(1) * GeoPoint.EARTH_MEAN_RADIUS_METERS;
     private static final double SAME_COORDINATE = 1e-9;
+    /** The JSON response carries the coordinates as decimals: 1e-6 degrees is about 11 cm, the same point for a map. */
+    private static final double SAME_COORDINATE_IN_JSON = 1e-6;
     private static final double PERCENTILE_95 = 0.95;
     private static final long NANOS_PER_MILLI = 1_000_000L;
     private static final int REPEATED_SEARCHES = 100;
@@ -240,8 +242,8 @@ public class ProximitySearchSteps {
     public void offerIsPinned(String title, int meters) throws JsonProcessingException {
         var offer = contentStream().filter(node -> title.equals(node.path(TITLE).asText())).findFirst().orElseThrow();
         var expected = north(String.valueOf(meters));
-        assertThat(offer.path("latitude").asDouble()).isCloseTo(expected.latitude(), within(SAME_COORDINATE * 1e3));
-        assertThat(offer.path("longitude").asDouble()).isCloseTo(expected.longitude(), within(SAME_COORDINATE * 1e3));
+        assertThat(offer.path("latitude").asDouble()).isCloseTo(expected.latitude(), within(SAME_COORDINATE_IN_JSON));
+        assertThat(offer.path("longitude").asDouble()).isCloseTo(expected.longitude(), within(SAME_COORDINATE_IN_JSON));
         assertThat(offer.path("offerId").asLong()).isPositive();
     }
 
