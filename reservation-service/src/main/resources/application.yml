@@ -1,6 +1,11 @@
 server:
   port: ${SERVER_PORT:8083}
 
+# Cada línea de log lleva el X-Correlation-ID entre corchetes ([] si no hay) para seguir un flujo entre servicios.
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
+
 spring:
   application:
     name: reservation-service
