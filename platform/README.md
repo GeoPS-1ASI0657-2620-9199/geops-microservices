@@ -60,6 +60,10 @@ sus contraseñas.
 `--check` compara contra las bases vivas: conviene detener los servicios antes para que las filas no cambien
 durante la comprobación. Sin `--replace` la restauración real no toca nada: solo avisa. Con `--replace` detiene el
 servicio dueño, recrea la base con su dueño y sus permisos de conexión, restaura y vuelve a levantar el servicio.
+Si la restauración falla a mitad, el servicio queda detenido y hay que repetirla: no arranca sobre una base incompleta.
+
+Las copias quedan en el mismo disco de la VM. Sirven ante un error en una base, no ante la pérdida de la máquina:
+para eso hay que copiarlas fuera, por ejemplo a un contenedor de Azure Blob Storage.
 
 En la VM, con `COMPOSE_ARGS="-f docker-compose.yml -f docker-compose.prod.yml"` y `BACKUP_DIR=/var/backups/geops`,
 la línea de cron es:

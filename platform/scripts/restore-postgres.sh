@@ -79,14 +79,17 @@ replace_database() {
     exit 2
   fi
   "${COMPOSE[@]}" exec -T postgres pg_restore -U postgres --list < "$folder/$db.dump" > /dev/null
-  RESTART_SERVICE=$service
-  trap '"${COMPOSE[@]}" start "$RESTART_SERVICE" > /dev/null || true' EXIT
+  # Si algo falla a mitad, el servicio queda detenido: arrancarlo sobre una base incompleta es peor que esperar.
+  RESTORED=0
+  trap "[ \"\$RESTORED\" = 1 ] || echo 'restore.failed db=$db: $service queda detenido; repetir la restauración' >&2" EXIT
   "${COMPOSE[@]}" stop "$service" > /dev/null
   psql_db postgres "drop database if exists $db with (force)" > /dev/null
   psql_db postgres "create database $db owner $owner" > /dev/null
   psql_db postgres "revoke connect on database $db from public" > /dev/null
   psql_db postgres "grant connect on database $db to $owner" > /dev/null
   restore_dump "$db" "$folder/$db.dump"
+  RESTORED=1
+  "${COMPOSE[@]}" start "$service" > /dev/null
   echo "restore.completed db=$db dir=$folder"
 }
 

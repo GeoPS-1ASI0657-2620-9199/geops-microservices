@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 read -r -a COMPOSE <<< "docker compose ${COMPOSE_ARGS:--f docker-compose.yml}"
 BACKUP_DIR=${BACKUP_DIR:-./backups}
 KEEP_DAYS=${KEEP_DAYS:-7}
+if [ "$KEEP_DAYS" -lt 1 ]; then echo "backup.failed KEEP_DAYS debe ser 1 o más" >&2; exit 2; fi
 DATABASES=(identity_db catalog_db reservation_db engagement_db notification_db)
 
 target="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)"
@@ -19,5 +20,6 @@ for db in "${DATABASES[@]}"; do
 done
 "${COMPOSE[@]}" exec -T postgres pg_dumpall -U postgres --globals-only > "$target/globals.sql"
 if [ ! -s "$target/globals.sql" ]; then echo "backup.failed db=globals" >&2; exit 1; fi
-find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +"$KEEP_DAYS" -exec rm -rf {} +
+# -mtime +N borra lo que tiene N+1 días o más: con N = KEEP_DAYS - 1 quedan exactamente KEEP_DAYS días.
+find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +"$((KEEP_DAYS - 1))" -exec rm -rf {} +
 echo "backup.completed dir=$target"
