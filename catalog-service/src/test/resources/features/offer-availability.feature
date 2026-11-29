@@ -25,3 +25,17 @@ Feature: Tell Reservation whether an offer can be reserved
     When Reservation asks for the availability of offer 9999
     Then the response has status 404
     And the field "code" is "OFFER_NOT_FOUND"
+
+  Scenario: The availability of an offer of a campaign that has not started is false
+    Given the campaign of business 84 starts on "2026-10-09"
+    And the campaign of business 84 has the offer "Menú de apertura" valid until "2026-10-15"
+    When Reservation asks for the availability of that offer
+    Then the response has status 200
+    And the field "available" is "false"
+
+  Scenario: The availability of an offer is true on the day its campaign starts
+    Given the campaign of business 84 starts on "2026-10-08"
+    And the campaign of business 84 has the offer "Menú de apertura" valid until "2026-10-15"
+    When Reservation asks for the availability of that offer
+    Then the response has status 200
+    And the field "available" is "true"

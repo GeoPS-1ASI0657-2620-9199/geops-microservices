@@ -60,6 +60,14 @@ public class CatalogFixtures {
         state.rememberCampaignOfBusiness(businessId, campaign.getId());
     }
 
+    @Given("the campaign of business {long} starts on {string}")
+    public void campaignStartsOn(Long businessId, String start) {
+        var current = campaigns.findById(state.campaignIdOfBusiness(businessId)).orElseThrow();
+        campaigns.save(new Campaign(current.getId(), current.getBusinessId(), current.getName(),
+                current.getDescription(), new DateRange(LocalDate.parse(start), current.getPeriod().end()),
+                current.getZone(), current.getStatus(), current.getEstimatedBudget()));
+    }
+
     @Given("the campaign of business {long} has the offer {string} valid until {string}")
     public void campaignHasTheOffer(Long businessId, String title, String validTo) {
         publish(businessId, title, PRICE, LocalDate.parse(validTo), CONDITIONS, ADDRESS, STORE, OfferStatus.PUBLISHED);
