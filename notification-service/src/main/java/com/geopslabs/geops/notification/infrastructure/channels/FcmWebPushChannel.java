@@ -8,13 +8,16 @@ import io.github.resilience4j.bulkhead.Bulkhead;
 import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.retry.Retry;
 import org.slf4j.*;
 
 /**
- * Web push through FCM (US29). Each message goes through the circuit breaker and the bulkhead "fcm" (US34): with the
- * circuit open or the bulkhead full FCM is not called and the push counts as failed, so the planner moves the notice
- * to the e-mail digest. A token that FCM no longer accepts is an answer, not an outage: it is deleted and does not
- * count toward opening the circuit.
+ * Web push through FCM (US29). Each message goes through the circuit breaker, the retry and the bulkhead "fcm" (US34):
+ * with a failure the push is tried once more; if it fails again it counts as failed, as it does with the circuit open
+ * or the bulkhead full, and the planner moves the notice to the e-mail digest. The retry runs inside the circuit, so
+ * the circuit records one result per notice, and outside the bulkhead, so the slot is free between attempts. A token
+ * that FCM no longer accepts is an answer, not an outage: it is deleted, it is not retried and it does not count
+ * toward opening the circuit.
  */
 public class FcmWebPushChannel implements NotificationChannelStrategy {
     private static final Logger LOGGER = LoggerFactory.getLogger(FcmWebPushChannel.class);
@@ -22,11 +25,12 @@ public class FcmWebPushChannel implements NotificationChannelStrategy {
     private final PushSubscriptionRepositoryPort subscriptions;
     private final String webBaseUrl;
     private final CircuitBreaker circuitBreaker;
+    private final Retry retry;
     private final Bulkhead bulkhead;
     public FcmWebPushChannel(FirebaseMessaging messaging, PushSubscriptionRepositoryPort subscriptions, String webBaseUrl,
-                             CircuitBreaker circuitBreaker, Bulkhead bulkhead) {
+                             CircuitBreaker circuitBreaker, Retry retry, Bulkhead bulkhead) {
         this.messaging = messaging; this.subscriptions = subscriptions; this.webBaseUrl = webBaseUrl;
-        this.circuitBreaker = circuitBreaker; this.bulkhead = bulkhead;
+        this.circuitBreaker = circuitBreaker; this.retry = retry; this.bulkhead = bulkhead;
         if (messaging == null) LOGGER.info("notification.push.disabled");
     }
     @Override public Channel channel() { return Channel.WEB_PUSH; }
@@ -42,7 +46,10 @@ public class FcmWebPushChannel implements NotificationChannelStrategy {
         var message = Message.builder().setToken(subscription.fcmToken()).setWebpushConfig(WebpushConfig.builder()
                 .setNotification(WebpushNotification.builder().setTitle(notice.getTitle()).setBody(notice.getMessage()).setIcon(webBaseUrl + "/favicon.ico").build())
                 .setFcmOptions(WebpushFcmOptions.withLink(webBaseUrl + link)).build()).build();
-        try { return circuitBreaker.executeCallable(() -> bulkhead.executeCallable(() -> deliver(message, subscription))); }
+        try {
+            return circuitBreaker.executeCallable(() -> retry.executeCallable(
+                    () -> bulkhead.executeCallable(() -> deliver(message, subscription))));
+        }
         catch (CallNotPermittedException error) { LOGGER.warn("notification.push.failed recipientId={} reason=circuit-open", subscription.consumerId()); return false; }
         catch (BulkheadFullException error) { LOGGER.warn("notification.push.failed recipientId={} reason=bulkhead-full", subscription.consumerId()); return false; }
         catch (FirebaseMessagingException error) { LOGGER.warn("notification.push.failed recipientId={} reason={}", subscription.consumerId(), error.getMessagingErrorCode()); return false; }

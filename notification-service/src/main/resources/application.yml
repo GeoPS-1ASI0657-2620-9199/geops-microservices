@@ -74,6 +74,14 @@ resilience4j:
         base-config: provider
       smtp:
         base-config: provider
+  # Un intento más de FCM antes de dar el push por fallido; el circuito cuenta el resultado final del aviso.
+  retry:
+    instances:
+      fcm:
+        max-attempts: 2
+        wait-duration: 300ms
+        ignore-exceptions:
+          - io.github.resilience4j.bulkhead.BulkheadFullException
   # Llamadas en vuelo por proveedor; la siguiente se corta al instante en vez de esperar un hueco.
   bulkhead:
     instances:
