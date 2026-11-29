@@ -12,6 +12,7 @@ import com.geopslabs.geops.reservation.domain.models.ReservationCode;
 import com.geopslabs.geops.reservation.domain.models.commands.CreateReservationCommand;
 import com.geopslabs.geops.reservation.domain.models.commands.RedeemReservationCommand;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ActiveReservationAlreadyExistsException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferAlreadyRedeemedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.OfferNotAvailableException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationNotFoundException;
 import com.geopslabs.geops.reservation.domain.ports.OfferCatalogPort;
@@ -67,6 +68,11 @@ public class ReservationCommandService implements CreateReservationUseCase, Rede
         if (existing.isPresent()) {
             LOGGER.info("reservation.reused reservationId={} offerId={}", existing.get().getId(), command.offerId());
             return ReservationResult.existing(existing.get());
+        }
+        // Each consumer redeems an offer once; an expired or reported reservation does not count, it was never used.
+        if (reservationRepository.hasRedeemed(command.consumerId(), command.offerId())) {
+            LOGGER.info("reservation.refused reason=already-redeemed offerId={}", command.offerId());
+            throw new OfferAlreadyRedeemedException(command.consumerId(), command.offerId());
         }
         var offer = offerCatalog.findValidOffer(command.offerId());
         if (offer.validTo().isBefore(LocalDate.now(clock.withZone(OFFER_ZONE)))) {

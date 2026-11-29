@@ -10,6 +10,7 @@ import com.geopslabs.geops.reservation.domain.models.commands.CreateReservationC
 import com.geopslabs.geops.reservation.domain.models.commands.RedeemReservationCommand;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ActiveReservationAlreadyExistsException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.CatalogUnavailableException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferAlreadyRedeemedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.OfferNotAvailableException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.OfferNotFoundException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationAccessDeniedException;
@@ -153,6 +154,25 @@ class ReservationCommandServiceTest {
 
         assertThatThrownBy(() -> service.create(COMMAND)).isInstanceOf(CatalogUnavailableException.class);
         verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    void refusesAnOfferTheConsumerAlreadyRedeemedWithoutAskingTheCatalog() {
+        when(reservationRepository.hasRedeemed(CONSUMER_ID, OFFER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create(COMMAND)).isInstanceOf(OfferAlreadyRedeemedException.class);
+        verifyNoInteractions(offerCatalog);
+        verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    void returnsTheActiveReservationEvenIfAnEarlierOneWasRedeemed() {
+        var existing = storedReservation();
+        when(reservationRepository.findActiveByConsumerAndOffer(CONSUMER_ID, OFFER_ID))
+                .thenReturn(Optional.of(existing));
+
+        assertThat(service.create(COMMAND).reservation()).isSameAs(existing);
+        verify(reservationRepository, never()).hasRedeemed(any(), any());
     }
 
     @Test

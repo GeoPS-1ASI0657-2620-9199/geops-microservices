@@ -87,6 +87,13 @@ public class ReservationSteps {
         reservations.save(entity);
     }
 
+    @Given("that reservation expired without being used")
+    public void thatReservationExpired() {
+        var entity = reservations.findById(state.reservationId()).orElseThrow();
+        entity.setStatus(ReservationStatus.EXPIRED);
+        reservations.save(entity);
+    }
+
     @When("consumer {long} reserves offer {long}")
     public void consumerReserves(Long consumerId, Long offerId) {
         reserve(TestIdentity.consumerToken(consumerId), offerId);
