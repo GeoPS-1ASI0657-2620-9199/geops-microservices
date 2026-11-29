@@ -63,6 +63,14 @@ Feature: Reserve an offer on the platform without paying
     And the field "code" is "OFFER_ALREADY_REDEEMED"
     And consumer 2001 has 0 ACTIVE reservation for offer 1052
 
+  Scenario: A consumer who reported the offer cannot reserve it again
+    Given consumer 2001 already reserved offer 1052
+    And that reservation was reported
+    When consumer 2001 reserves offer 1052
+    Then the response has status 409
+    And the field "code" is "OFFER_ALREADY_REPORTED"
+    And consumer 2001 has 0 ACTIVE reservation for offer 1052
+
   Scenario: Another consumer can still reserve an offer someone else redeemed
     Given consumer 2001 already reserved offer 1052
     And that reservation was already redeemed

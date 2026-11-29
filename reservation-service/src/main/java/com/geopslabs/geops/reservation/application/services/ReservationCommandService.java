@@ -12,8 +12,11 @@ import com.geopslabs.geops.reservation.domain.models.ReservationCode;
 import com.geopslabs.geops.reservation.domain.models.commands.CreateReservationCommand;
 import com.geopslabs.geops.reservation.domain.models.commands.RedeemReservationCommand;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ActiveReservationAlreadyExistsException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.CatalogUnavailableException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.OfferAlreadyRedeemedException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferAlreadyReportedException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.OfferNotAvailableException;
+import com.geopslabs.geops.reservation.domain.models.exceptions.OfferNotFoundException;
 import com.geopslabs.geops.reservation.domain.models.exceptions.ReservationNotFoundException;
 import com.geopslabs.geops.reservation.domain.ports.OfferCatalogPort;
 import com.geopslabs.geops.reservation.domain.ports.OutboxPort;
@@ -69,10 +72,15 @@ public class ReservationCommandService implements CreateReservationUseCase, Rede
             LOGGER.info("reservation.reused reservationId={} offerId={}", existing.get().getId(), command.offerId());
             return ReservationResult.existing(existing.get());
         }
-        // Each consumer redeems an offer once; an expired or reported reservation does not count, it was never used.
+        // Each consumer redeems an offer once and cannot reserve it again after reporting it; only an expired
+        // reservation does not count, it was never used.
         if (reservationRepository.hasRedeemed(command.consumerId(), command.offerId())) {
             LOGGER.info("reservation.refused reason=already-redeemed offerId={}", command.offerId());
             throw new OfferAlreadyRedeemedException(command.consumerId(), command.offerId());
+        }
+        if (reservationRepository.hasReported(command.consumerId(), command.offerId())) {
+            LOGGER.info("reservation.refused reason=already-reported offerId={}", command.offerId());
+            throw new OfferAlreadyReportedException(command.consumerId(), command.offerId());
         }
         var offer = offerCatalog.findValidOffer(command.offerId());
         if (offer.validTo().isBefore(LocalDate.now(clock.withZone(OFFER_ZONE)))) {
@@ -89,6 +97,7 @@ public class ReservationCommandService implements CreateReservationUseCase, Rede
     @Transactional
     public Reservation redeem(RedeemReservationCommand command) {
         var now = now();
+        rejectIfOfferWithdrawn(command, now);
         if (reservationRepository.redeemIfActive(command.code(), command.businessId(), now) == 1) {
             var redeemed = reservationRepository.findByCode(command.code())
                     .orElseThrow(() -> ReservationNotFoundException.withCode(command.code()));
@@ -97,6 +106,28 @@ public class ReservationCommandService implements CreateReservationUseCase, Rede
             return redeemed;
         }
         throw rejection(command, now);
+    }
+
+    /**
+     * Only a reservation the business could redeem is checked, so every other rejection keeps its own answer and
+     * Catalog is not called for it. WITHDRAWN is one more RedeemRejection so the alert counts it like the others.
+     * Catalog's validTo check cannot reject a live reservation: its deadline already ends with validTo (Lima).
+     */
+    private void rejectIfOfferWithdrawn(RedeemReservationCommand command, LocalDateTime now) {
+        var stored = reservationRepository.findByCode(command.code());
+        if (stored.isEmpty() || stored.get().rejectionFor(command.businessId(), now).isPresent()) {
+            return;
+        }
+        var reservation = stored.get();
+        try {
+            offerCatalog.findValidOffer(reservation.getOfferId());
+        } catch (OfferNotAvailableException | OfferNotFoundException withdrawn) {
+            logRejection(RedeemRejection.WITHDRAWN, command);
+            throw reservation.rejectionException(RedeemRejection.WITHDRAWN);
+        } catch (CatalogUnavailableException unreachable) {
+            // Redeeming is the business's critical operation at lunch time: it must not depend on Catalog (QAS03/QAS05).
+            LOGGER.warn("reservation.redeem.catalog-unchecked reservationId={}", reservation.getId());
+        }
     }
 
     private RuntimeException rejection(RedeemReservationCommand command, LocalDateTime now) {

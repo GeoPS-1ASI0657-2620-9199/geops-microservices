@@ -6,6 +6,7 @@ Feature: Publish the outbox to Kafka
   Background:
     Given business 84 has an ACTIVE reservation with code "7KQ2M9XA" for offer 1052 expiring at "2026-10-21T04:59:59Z"
     And the current time is "2026-10-20T17:42:10Z"
+    And Catalog has offer 1052 from business 84 titled "2x1 en almuerzos ejecutivos" valid until "2026-10-20"
 
   Scenario: The redemption reaches the reservation.events topic
     When business owner of business 84 redeems code "7KQ2M9XA"

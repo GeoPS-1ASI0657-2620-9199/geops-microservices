@@ -81,6 +81,11 @@ public class ReservationJpaAdapter implements ReservationRepositoryPort {
     }
 
     @Override
+    public boolean hasReported(Long consumerId, Long offerId) {
+        return repository.existsByConsumerIdAndOfferIdAndStatus(consumerId, offerId, ReservationStatus.REPORTED);
+    }
+
+    @Override
     public boolean existsByCode(String code) {
         return repository.existsByCode(code);
     }

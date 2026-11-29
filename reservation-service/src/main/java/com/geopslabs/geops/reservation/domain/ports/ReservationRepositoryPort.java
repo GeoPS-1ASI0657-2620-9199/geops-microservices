@@ -26,6 +26,8 @@ public interface ReservationRepositoryPort {
 
     boolean hasRedeemed(Long consumerId, Long offerId);
 
+    boolean hasReported(Long consumerId, Long offerId);
+
     boolean existsByCode(String code);
 
     /**
