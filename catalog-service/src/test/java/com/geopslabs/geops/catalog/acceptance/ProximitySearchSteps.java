@@ -67,6 +67,7 @@ public class ProximitySearchSteps {
     private static final String BUSINESS_NAME = "Cevichería Doña Rosa";
     private static final String VALID = "valid";
     private static final String ACTIVE = "active";
+    private static final String NOT_STARTED = "not started";
     private static final String CONDITIONS = "Un cupón por mesa";
     private static final BigDecimal PRICE = new BigDecimal("15.00");
     private static final BigDecimal FULL_COMPLIANCE = new BigDecimal("100.00");
@@ -185,9 +186,15 @@ public class ProximitySearchSteps {
         var period = new DateRange(today.minusDays(1), today.plusDays(DAYS_LEFT));
         var activeCampaign = campaign(period, CampaignStatus.ACTIVE);
         var pausedCampaign = campaign(period, CampaignStatus.PAUSED);
+        var upcomingCampaign = campaign(new DateRange(today.plusDays(1), today.plusDays(DAYS_LEFT)),
+                CampaignStatus.ACTIVE);
         for (Map<String, String> row : table.asMaps()) {
             var validTo = VALID.equals(row.get("validity")) ? today.plusDays(DAYS_LEFT) : today.minusDays(1);
-            var campaignId = ACTIVE.equals(row.get("campaign")) ? activeCampaign : pausedCampaign;
+            var campaignId = switch (row.get("campaign")) {
+                case ACTIVE -> activeCampaign;
+                case NOT_STARTED -> upcomingCampaign;
+                default -> pausedCampaign;
+            };
             var location = new GeoPoint(origin.latitude() + Double.parseDouble(row.get("meters north")) / METERS_PER_DEGREE,
                     origin.longitude());
             offers.save(new Offer(null, campaignId, BUSINESS_ID, row.get(TITLE), CONDITIONS, Money.soles(PRICE),

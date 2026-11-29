@@ -39,6 +39,7 @@ public interface OfferJpaRepository extends JpaRepository<OfferJpaEntity, Long> 
             WHERE o.status = :offerStatus
               AND o.valid_to >= :today
               AND c.status = :campaignStatus
+              AND c.start_date <= :today
               AND c.end_date >= :today
             """;
     String NEARBY_QUERY = CANDIDATE_COLUMNS + PUBLISHED_IN_ACTIVE_CAMPAIGN + """

@@ -43,3 +43,21 @@ Feature: Search offers by location
     When I search nearby offers with radiusMinutes 20
     Then the response has status 200
     And the list is empty with totalElements 0
+
+  Scenario: An offer of a campaign that starts tomorrow does not appear in the nearby search
+    Given these offers exist around the origin:
+      | title            | meters north | validity | campaign    |
+      | Ceviche 2x1      | 300          | valid    | active      |
+      | Menú de apertura | 300          | valid    | not started |
+    When I search nearby offers with radiusMinutes 10
+    Then the response has status 200
+    And the response contains only the offer "Ceviche 2x1"
+
+  Scenario: The same offer appears on the day its campaign starts
+    Given these offers exist around the origin:
+      | title            | meters north | validity | campaign    |
+      | Menú de apertura | 300          | valid    | not started |
+    And the current date in Lima is "2026-10-09"
+    When I search nearby offers with radiusMinutes 10
+    Then the response has status 200
+    And the response contains only the offer "Menú de apertura"
