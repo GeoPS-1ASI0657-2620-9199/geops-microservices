@@ -282,6 +282,9 @@ services:
     environment:
       AUTOHEAL_CONTAINER_LABEL: autoheal
       AUTOHEAL_INTERVAL: 10
+      # En la VM de 2 vCPU los cinco servicios tardan varios minutos en arrancar a la vez: sin esta espera,
+      # el autoheal reinició Catalog en el primer arranque del 01/12 antes de que llegara a estar sano.
+      AUTOHEAL_START_PERIOD: 300
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 
