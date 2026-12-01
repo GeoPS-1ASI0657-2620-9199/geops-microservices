@@ -184,6 +184,21 @@ class CampaignTest {
         assertThatThrownBy(() -> finished.reactivate(TODAY)).isInstanceOf(CampaignEndedException.class);
     }
 
+    @Test
+    void anActiveCampaignRunsFromItsStartDateThroughItsEndDate() {
+        var campaign = campaign();
+
+        assertThat(campaign.isRunningOn(LocalDate.parse("2026-10-04"))).isFalse();
+        assertThat(campaign.isRunningOn(LocalDate.parse("2026-10-05"))).isTrue();
+        assertThat(campaign.isRunningOn(LocalDate.parse("2026-10-31"))).isTrue();
+        assertThat(campaign.isRunningOn(AFTER_OCTOBER)).isFalse();
+    }
+
+    @Test
+    void aPausedCampaignDoesNotRunInsideItsPeriod() {
+        assertThat(campaign().pause(TODAY).isRunningOn(TODAY)).isFalse();
+    }
+
     private static Campaign publish(DateRange period) {
         return Campaign.publish(BUSINESS_ID, "Almuerzos de octubre", "Menú ejecutivo", period,
                 CampaignZone.radius(STORE, RADIUS_METERS), Money.soles(BigDecimal.TEN), TODAY);

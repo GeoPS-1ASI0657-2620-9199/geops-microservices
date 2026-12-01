@@ -56,6 +56,8 @@ public class ProximitySearchSteps {
     private static final String SIZE = "&size=%d";
     private static final double METERS_PER_DEGREE = Math.toRadians(1) * GeoPoint.EARTH_MEAN_RADIUS_METERS;
     private static final double SAME_COORDINATE = 1e-9;
+    /** The JSON response carries the coordinates as decimals: 1e-6 degrees is about 11 cm, the same point for a map. */
+    private static final double SAME_COORDINATE_IN_JSON = 1e-6;
     private static final double PERCENTILE_95 = 0.95;
     private static final long NANOS_PER_MILLI = 1_000_000L;
     private static final int REPEATED_SEARCHES = 100;
@@ -65,6 +67,7 @@ public class ProximitySearchSteps {
     private static final String BUSINESS_NAME = "Cevichería Doña Rosa";
     private static final String VALID = "valid";
     private static final String ACTIVE = "active";
+    private static final String NOT_STARTED = "not started";
     private static final String CONDITIONS = "Un cupón por mesa";
     private static final BigDecimal PRICE = new BigDecimal("15.00");
     private static final BigDecimal FULL_COMPLIANCE = new BigDecimal("100.00");
@@ -183,9 +186,15 @@ public class ProximitySearchSteps {
         var period = new DateRange(today.minusDays(1), today.plusDays(DAYS_LEFT));
         var activeCampaign = campaign(period, CampaignStatus.ACTIVE);
         var pausedCampaign = campaign(period, CampaignStatus.PAUSED);
+        var upcomingCampaign = campaign(new DateRange(today.plusDays(1), today.plusDays(DAYS_LEFT)),
+                CampaignStatus.ACTIVE);
         for (Map<String, String> row : table.asMaps()) {
             var validTo = VALID.equals(row.get("validity")) ? today.plusDays(DAYS_LEFT) : today.minusDays(1);
-            var campaignId = ACTIVE.equals(row.get("campaign")) ? activeCampaign : pausedCampaign;
+            var campaignId = switch (row.get("campaign")) {
+                case ACTIVE -> activeCampaign;
+                case NOT_STARTED -> upcomingCampaign;
+                default -> pausedCampaign;
+            };
             var location = new GeoPoint(origin.latitude() + Double.parseDouble(row.get("meters north")) / METERS_PER_DEGREE,
                     origin.longitude());
             offers.save(new Offer(null, campaignId, BUSINESS_ID, row.get(TITLE), CONDITIONS, Money.soles(PRICE),
@@ -234,6 +243,25 @@ public class ProximitySearchSteps {
         var offer = contentStream().filter(node -> title.equals(node.path(TITLE).asText())).findFirst().orElseThrow();
         assertThat(offer.path("distanceMeters").asInt()).isEqualTo(meters);
         assertThat(offer.path("walkMinutes").asInt()).isEqualTo(minutes);
+    }
+
+    @Then("the offer {string} is pinned at the business location {int} meters north of the origin")
+    public void offerIsPinned(String title, int meters) throws JsonProcessingException {
+        var offer = contentStream().filter(node -> title.equals(node.path(TITLE).asText())).findFirst().orElseThrow();
+        var expected = north(String.valueOf(meters));
+        assertThat(offer.path("latitude").asDouble()).isCloseTo(expected.latitude(), within(SAME_COORDINATE_IN_JSON));
+        assertThat(offer.path("longitude").asDouble()).isCloseTo(expected.longitude(), within(SAME_COORDINATE_IN_JSON));
+        assertThat(offer.path("offerId").asLong()).isPositive();
+    }
+
+    @Then("every offer in the response carries latitude, longitude and distance")
+    public void everyOfferCarriesMapFields() throws JsonProcessingException {
+        var content = contentStream().toList();
+        assertThat(content).isNotEmpty().allSatisfy(node -> {
+            assertThat(node.has("latitude")).isTrue();
+            assertThat(node.has("longitude")).isTrue();
+            assertThat(node.path("distanceMeters").isNumber()).isTrue();
+        });
     }
 
     @Then("the 95th percentile of the response time is under {int} milliseconds")

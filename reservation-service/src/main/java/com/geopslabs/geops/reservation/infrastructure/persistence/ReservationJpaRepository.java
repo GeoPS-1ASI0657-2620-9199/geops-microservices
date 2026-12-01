@@ -28,6 +28,8 @@ public interface ReservationJpaRepository extends JpaRepository<ReservationJpaEn
 
     boolean existsByCode(String code);
 
+    boolean existsByConsumerIdAndOfferIdAndStatus(Long consumerId, Long offerId, ReservationStatus status);
+
     /**
      * BRD-07, section 7.2: the state, the business and the deadline are checked by the same statement that
      * changes the row, so two concurrent redemptions of one code change it once.

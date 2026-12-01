@@ -56,7 +56,8 @@ public class OfferQueryService implements GetOfferDetailUseCase, GetOfferAvailab
         if (offer.getStatus() == OfferStatus.REMOVED) {
             throw new OfferNotFoundException(offer.getId());
         }
-        var available = offer.isValidOn(today()) && isInActiveCampaign(offer);
+        var today = today();
+        var available = offer.isValidOn(today) && isInRunningCampaign(offer, today);
         if (offer.getSource() == OfferSource.PUBLIC_SOURCE) {
             return new OfferDetail(offer, offer.getSourceName(), false, available);
         }
@@ -71,15 +72,17 @@ public class OfferQueryService implements GetOfferDetailUseCase, GetOfferAvailab
     @Override
     public OfferAvailability getAvailability(GetOfferByIdQuery query) {
         var offer = findOffer(query.offerId());
+        var today = today();
         return new OfferAvailability(offer.getId(), offer.getBusinessId(), offer.getTitle(), offer.getValidTo(),
-                offer.isReservableOn(today()) && isInActiveCampaign(offer));
+                offer.isReservableOn(today) && isInRunningCampaign(offer, today));
     }
 
-    private boolean isInActiveCampaign(Offer offer) {
+    private boolean isInRunningCampaign(Offer offer, LocalDate today) {
         if (offer.getCampaignId() == null) {
             return true;
         }
-        return campaignRepository.findById(offer.getCampaignId()).map(Campaign::isActive).orElse(false);
+        return campaignRepository.findById(offer.getCampaignId()).map(campaign -> campaign.isRunningOn(today))
+                .orElse(false);
     }
 
     private Offer findOffer(Long offerId) {

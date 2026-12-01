@@ -6,6 +6,7 @@ Feature: Validate the reservation code at the store
   Background:
     Given business 84 has an ACTIVE reservation with code "7KQ2M9XA" for offer 1052 expiring at "2026-10-21T04:59:59Z"
     And the current time is "2026-10-20T17:42:10Z"
+    And Catalog has offer 1052 from business 84 titled "2x1 en almuerzos ejecutivos" valid until "2026-10-20"
 
   Scenario: The owner sees the offer, its deadline and whether it belongs to the business
     When business owner of business 84 looks up code "7KQ2M9XA"
@@ -37,6 +38,19 @@ Feature: Validate the reservation code at the store
     When business owner of business 84 redeems code "7KQ2M9XA"
     Then the response has status 410
     And the field "code" is "RESERVATION_EXPIRED"
+
+  Scenario: The business cannot redeem a code of an offer that was withdrawn
+    Given Catalog marks offer 1052 as unavailable
+    When business owner of business 84 redeems code "7KQ2M9XA"
+    Then the response has status 409
+    And the field "code" is "OFFER_WITHDRAWN"
+    And the reservation is still ACTIVE
+
+  Scenario: The redemption goes through when Catalog does not answer
+    Given Catalog does not respond
+    When business owner of business 84 redeems code "7KQ2M9XA"
+    Then the response has status 200
+    And the field "status" is "REDEEMED"
 
   Scenario: A code of another business is rejected
     When business owner of business 99 redeems code "7KQ2M9XA"

@@ -50,6 +50,11 @@ public class Campaign {
         return status == CampaignStatus.ACTIVE;
     }
 
+    /** A campaign shows and reserves its offers only while it is active and today is inside its period. */
+    public boolean isRunningOn(LocalDate today) {
+        return isActive() && period.contains(today);
+    }
+
     public boolean isOfBusiness(Long candidateBusinessId) {
         return businessId.equals(candidateBusinessId);
     }

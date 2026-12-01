@@ -198,6 +198,44 @@ class OfferQueryServiceTest {
     }
 
     @Test
+    void offerOfACampaignThatStartsTomorrowCannotBeReserved() {
+        when(offerRepository.findById(OFFER_ID))
+                .thenReturn(Optional.of(affiliated(TODAY_IN_LIMA.plusWeeks(1), OfferStatus.PUBLISHED)));
+        stubCampaignStarting(TODAY_IN_LIMA.plusDays(1));
+
+        assertThat(service.getAvailability(new GetOfferByIdQuery(OFFER_ID)).available()).isFalse();
+    }
+
+    @Test
+    void offerOfACampaignThatStartsTodayCanBeReserved() {
+        when(offerRepository.findById(OFFER_ID))
+                .thenReturn(Optional.of(affiliated(TODAY_IN_LIMA.plusWeeks(1), OfferStatus.PUBLISHED)));
+        stubCampaignStarting(TODAY_IN_LIMA);
+
+        assertThat(service.getAvailability(new GetOfferByIdQuery(OFFER_ID)).available()).isTrue();
+    }
+
+    @Test
+    void offerOfACampaignThatStartsTomorrowIsShownAsNotAvailable() {
+        when(offerRepository.findById(OFFER_ID))
+                .thenReturn(Optional.of(affiliated(TODAY_IN_LIMA.plusWeeks(1), OfferStatus.PUBLISHED)));
+        stubCampaignStarting(TODAY_IN_LIMA.plusDays(1));
+
+        assertThat(service.getDetail(new GetOfferDetailQuery(OFFER_ID)).available()).isFalse();
+    }
+
+    @Test
+    void campaignStartDateIsJudgedWithTheLimaDate() {
+        var lateNightInLima = new OfferQueryService(offerRepository, campaignRepository, merchantStandingRepository,
+                Clock.fixed(LATE_NIGHT_IN_LIMA, ZoneOffset.UTC));
+        when(offerRepository.findById(OFFER_ID))
+                .thenReturn(Optional.of(affiliated(TODAY_IN_LIMA.plusWeeks(1), OfferStatus.PUBLISHED)));
+        stubCampaignStarting(TODAY_IN_LIMA.plusDays(1));
+
+        assertThat(lateNightInLima.getAvailability(new GetOfferByIdQuery(OFFER_ID)).available()).isFalse();
+    }
+
+    @Test
     void expiredOfferCannotBeReserved() {
         when(offerRepository.findById(OFFER_ID))
                 .thenReturn(Optional.of(affiliated(TODAY_IN_LIMA.minusDays(1), OfferStatus.PUBLISHED)));
@@ -292,8 +330,16 @@ class OfferQueryServiceTest {
         when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(status)));
     }
 
+    private void stubCampaignStarting(LocalDate start) {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(
+                campaign(CampaignStatus.ACTIVE, new DateRange(start, TODAY_IN_LIMA.plusWeeks(2)))));
+    }
+
     private static Campaign campaign(CampaignStatus status) {
-        var period = new DateRange(TODAY_IN_LIMA.minusDays(3), TODAY_IN_LIMA.plusWeeks(2));
+        return campaign(status, new DateRange(TODAY_IN_LIMA.minusDays(3), TODAY_IN_LIMA.plusWeeks(2)));
+    }
+
+    private static Campaign campaign(CampaignStatus status, DateRange period) {
         return new Campaign(CAMPAIGN_ID, BUSINESS_ID, "Almuerzos de octubre", "Menú ejecutivo", period,
                 CampaignZone.radius(STORE, RADIUS_METERS), status, Money.soles(PRICE));
     }

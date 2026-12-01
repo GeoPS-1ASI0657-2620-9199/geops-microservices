@@ -8,5 +8,6 @@ public enum RedeemRejection {
     OTHER_BUSINESS,
     ALREADY_REDEEMED,
     REPORTED,
-    EXPIRED
+    EXPIRED,
+    WITHDRAWN
 }

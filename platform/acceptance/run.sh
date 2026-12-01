@@ -1,8 +1,8 @@
 #!/bin/bash
-# Pasos de US16, US17, US25, US27 y US33 contra la plataforma levantada con Docker Compose, en local (C2-01).
+# Pasos de US16, US17, US18, US25, US27 y US33 contra la plataforma levantada con Docker Compose, en local (C2-01).
 # Uso, desde platform/:
 #   docker compose --profile app --profile messaging up -d --build
-#   ./acceptance/run.sh [us16|us17|us25|us27|us33|all]
+#   ./acceptance/run.sh [us16|us17|us18|us25|us27|us33|all]
 # Variables opcionales:
 #   COMPOSE_ARGS  archivos de compose (por defecto "-f docker-compose.yml")
 #   GATEWAY_URL   puerta de entrada (por defecto http://localhost:8080)
@@ -35,6 +35,9 @@ archunit_passes() {
   (cd "../$1-service" && env -u MSYS_NO_PATHCONV ./mvnw -q test -Dtest=ContextBoundariesArchTest \
     -Dsurefire.failIfNoSpecifiedTests=false > /dev/null 2>&1)
 }
+
+container_health() { docker inspect -f '{{.State.Health.Status}}' "$1" 2>/dev/null; }
+container_unhealthy() { [ "$(container_health "$1")" = "unhealthy" ]; }
 
 wait_catalog_healthy() {
   local expected=$1 healthy=0
@@ -182,6 +185,49 @@ us17() {
   wait "$restart_pid"
 
   "${COMPOSE[@]}" up -d --no-deps --scale catalog-service=1 catalog-service > /dev/null 2>&1
+
+  echo " Scenario: A catalog replica that stops answering its health check is restarted"
+  # Java es el PID 1 del contenedor: SIGSTOP lo deja vivo pero sin responder, así que
+  # restart: unless-stopped no actúa y solo el autoheal lo reinicia (docker pause no sirve:
+  # Docker no corre healthchecks en un contenedor pausado). La señal se manda desde el anfitrión
+  # con docker kill: un kill -STOP 1 desde dentro del contenedor lo ignora el núcleo (PID 1).
+  # RestartCount solo cuenta los reinicios de la política restart; docker restart (el del autoheal)
+  # no lo suma, así que el reinicio se reconoce porque cambia StartedAt.
+  COMPOSE_PROFILES="${COMPOSE_PROFILES},ha" "${COMPOSE[@]}" up -d --no-deps --scale catalog-service=2 catalog-service autoheal > /dev/null 2>&1
+  step "The platform is running with 2 catalog-service replicas and the autoheal container"
+  local autoheal_id replicas_healthy
+  autoheal_id=$(COMPOSE_PROFILES="${COMPOSE_PROFILES},ha" "${COMPOSE[@]}" ps -q autoheal)
+  replicas_healthy=$(wait_catalog_healthy 2)
+  [ "$replicas_healthy" -eq 2 ] && [ -n "$autoheal_id" ]     && [ "$(docker inspect -f '{{.State.Running}}' "$autoheal_id")" = "true" ]     && ok "$replicas_healthy healthy" || ko "$replicas_healthy healthy"
+
+  local hung other started_before other_started_before
+  read -r hung other <<< "$(catalog_ids | tr '
+' ' ')"
+  started_before=$(started_at "$hung")
+  other_started_before=$(started_at "$other")
+  step "One catalog-service replica stops answering its health check"
+  # El autoheal reinicia a los 10 s de verla unhealthy, así que la ventana unhealthy es corta: se acepta
+  # también que el reinicio ya haya ocurrido.
+  stopped_answering() { container_unhealthy "$hung" || [ "$(started_at "$hung")" != "$started_before" ]; }
+  docker kill --signal=SIGSTOP "$hung" > /dev/null && wait_until 240 stopped_answering && ok || ko "$(container_health "$hung")"
+
+  step "Within 4 minutes that replica has been restarted and is healthy again"
+  local other_always_healthy=1 waited=0
+  while [ "$waited" -lt 240 ]; do
+    [ "$(container_health "$other")" = "healthy" ] || other_always_healthy=0
+    if [ "$(started_at "$hung")" != "$started_before" ] && [ "$(container_health "$hung")" = "healthy" ]; then
+      break
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  [ "$(started_at "$hung")" != "$started_before" ] && [ "$(container_health "$hung")" = "healthy" ]     && ok "${waited}s" || ko "not restarted, $(container_health "$hung")"
+
+  step "The other catalog-service replica stayed healthy the whole time"
+  [ "$other_always_healthy" -eq 1 ] && [ "$(started_at "$other")" = "$other_started_before" ] && ok || ko "restarted: $([ "$(started_at "$other")" != "$other_started_before" ] && echo yes || echo no), healthy throughout: $other_always_healthy"
+
+  "${COMPOSE[@]}" up -d --no-deps --scale catalog-service=1 catalog-service > /dev/null 2>&1
+  COMPOSE_PROFILES="${COMPOSE_PROFILES},ha" "${COMPOSE[@]}" stop autoheal > /dev/null 2>&1
 }
 
 # Datos de la prueba de US33. Las cuentas son fijas para poder repetir la prueba: si ya existen,
@@ -435,6 +481,24 @@ us27() {
   step "POST /api/v1/auth/introspect through the gateway"
   code=$(status_of POST /api/v1/auth/introspect "$token")
   [ "$code" = "404" ] && ok "HTTP $code" || ko "HTTP $code"
+
+  echo " Scenario: Only the production web and the local web may call the API from a browser"
+  step "CORS: production and local origins allowed, another vercel.app rejected"
+  # Guarda las cabeceras antes de buscar: con pipefail, grep -q cierra la tuberia y curl sale con 141.
+  allowed() {
+    local headers
+    headers=$(curl -s -o /dev/null -D - -X OPTIONS "${GATEWAY_URL}${NEARBY_PATH}"       -H "Origin: $1" -H "Access-Control-Request-Method: GET")
+    grep -qi "access-control-allow-origin: $1" <<< "$headers"
+  }
+  if allowed "https://geops-web-app.vercel.app" && allowed "http://localhost:4200"      && ! allowed "https://another-project.vercel.app"; then ok; else ko; fi
+
+  echo " Scenario: The API docs are rate limited like the API"
+  step "API docs rate limited (429 under a burst)"
+  local codes
+  codes=$(seq 80 | xargs -P 40 -I{} curl -s -o /dev/null -w "%{http_code}
+" "${GATEWAY_URL}/docs/catalog/v3/api-docs")
+  sleep 2
+  if echo "$codes" | grep -q 429 && [ "$(status_of GET /docs/catalog/v3/api-docs)" = "200" ]; then ok; else ko; fi
 }
 
 us25() {
@@ -498,14 +562,54 @@ us25() {
   [ "$code" = "200" ] && ok "HTTP $code" || ko "HTTP $code"
 }
 
+us18() {
+  echo "Feature: US18 Document the interfaces of the services"
+  local service code docs
+
+  echo " Scenario: The service publishes its OpenAPI through the gateway"
+  for service in "${SERVICES[@]}"; do
+    step "GET /docs/${service}/v3/api-docs has operations and responses"
+    docs=$(curl -s -w '
+%{http_code}' "${GATEWAY_URL}/docs/${service}/v3/api-docs")
+    code=$(printf '%s' "$docs" | tail -1)
+    if [ "$code" = "200" ] && printf '%s' "$docs" | grep -q '"paths"' && printf '%s' "$docs" | grep -q '"responses"'; then
+      ok "HTTP $code"
+    else
+      ko "HTTP $code"
+    fi
+  done
+
+  echo " Scenario: The Swagger UI of the service answers"
+  for service in "${SERVICES[@]}"; do
+    step "GET /docs/${service}/swagger-ui.html"
+    code=$(curl -s -L -o /dev/null -w '%{http_code}' "${GATEWAY_URL}/docs/${service}/swagger-ui.html")
+    [ "$code" = "200" ] && ok "HTTP $code" || ko "HTTP $code"
+  done
+
+  echo " Scenario: The document brings examples"
+  for service in "${SERVICES[@]}"; do
+    step "${service} document has at least one example"
+    docs=$(curl -s "${GATEWAY_URL}/docs/${service}/v3/api-docs")
+    printf '%s' "$docs" | grep -Eq '"examples?" *:' && ok || ko "no example in the document"
+  done
+
+  echo " Scenario: The documentation needs no token"
+  for service in "${SERVICES[@]}"; do
+    step "GET /docs/${service}/v3/api-docs without a token"
+    code=$(status_of GET "/docs/${service}/v3/api-docs")
+    [ "$code" = "200" ] && ok "HTTP $code" || ko "HTTP $code"
+  done
+}
+
 case "${1:-all}" in
   us16) us16 ;;
   us17) us17 ;;
+  us18) us18 ;;
   us25) us25 ;;
   us27) us27 ;;
   us33) us33 ;;
-  all) us16; us17; us25; us27; us33 ;;
-  *) echo "Uso: $0 [us16|us17|us25|us27|us33|all]" >&2; exit 2 ;;
+  all) us16; us17; us18; us25; us27; us33 ;;
+  *) echo "Uso: $0 [us16|us17|us18|us25|us27|us33|all]" >&2; exit 2 ;;
 esac
 
 echo "== ${passed} passed, ${failed} failed"
